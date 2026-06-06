@@ -5,6 +5,15 @@ import os
 from typing import Iterable, Union
 
 
+def _vsprint(*args, **kwargs):
+    """Safe-print helper — avoids circular import of helpers.core.utils.sprint."""
+    try:
+        print(*args, **kwargs)
+    except:
+        encoded_args = [str(arg).encode('utf-8', 'replace') for arg in args]
+        print(*encoded_args, **kwargs)
+
+
 class Validation:
     @staticmethod
     def __validate_arg_name(arg_name):
@@ -173,9 +182,9 @@ class Validation:
                 f'Directory name provided by {arg_name} is empty.')
 
         if len(value.strip()) is not len(value):
-            print(Styler.stylize(
-                f'Directory name provided by {arg_name} contains leading and trailing space. Proceeding to trim the following "{value}"', color='WARNING').encode())
-            value = value.trim()
+            _vsprint(Styler.stylize(
+                f'Directory name provided by {arg_name} contains leading and trailing space. Proceeding to trim the following "{value}"', color='WARNING'))
+            value = value.strip()
 
         for el in value:
             if el in BLACKLISTED_DIR_CHARS:
@@ -200,9 +209,9 @@ class Validation:
                 f'Directory path provided by {arg_name} is empty.')
 
         if len(value.strip()) is not len(value):
-            print(Styler.stylize(
-                f'Directory path provided by {arg_name} contains leading and trailing space. Proceeding to trim the following "{value}"', color='WARNING')).encode()
-            value = value.trim()
+            _vsprint(Styler.stylize(
+                f'Directory path provided by {arg_name} contains leading and trailing space. Proceeding to trim the following "{value}"', color='WARNING'))
+            value = value.strip()
 
         modified_value = value.replace('/', '\\') if os.name == 'nt' else value
 

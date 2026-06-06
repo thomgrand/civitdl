@@ -178,17 +178,19 @@ class Model:
 
         return res
 
-    def __get_filenames(self, version_files: List[Dict], version_id: str, model_id: str, model_name: Optional[str] = None, image_download_urls: List = [], content_disposition: Union[str, None] = None):
+    def __get_filenames(self, version_files: List[Dict], version_id: str, model_id: str, model_name: Optional[str] = None, image_download_urls: List = [], content_disposition: Union[str, None] = None, selected_file: Optional[Dict] = None):
         if model_name is None or model_name == '':
             model_name = 'Unknown'
 
         def get_api_filename():
-            version_file = None
-            for file in version_files:
-                file_version_id = re.search(
-                    r'(?<=models\/)\d+', file['downloadUrl'])
-                if file_version_id != None and file_version_id.group(0) == version_id:
-                    version_file = file
+            version_file = selected_file  # Use pre-selected file if available
+            if version_file is None:
+                # Fall back to old behavior: find file by matching version_id in downloadUrl
+                for file in version_files:
+                    file_version_id = re.search(
+                        r'(?<=models\/)\d+', file['downloadUrl'])
+                    if file_version_id != None and file_version_id.group(0) == version_id:
+                        version_file = file
             filename = None
 
             if content_disposition == None:
@@ -224,11 +226,18 @@ class Model:
         # get model_stem and model_ext
         model_stem, model_ext = os.path.splitext(get_api_filename())
 
+        # Determine file-specific suffix (only when a specific file is selected)
+        file_suffix = ''
+        if selected_file is not None:
+            file_id = selected_file.get('id')
+            if file_id is not None:
+                file_suffix = f'-fid_{file_id}'
+
         # get filename of model
-        model_filename = f'{model_stem}-mid_{model_id}-vid_{version_id}{model_ext}'  # nopep8
+        model_filename = f'{model_stem}-mid_{model_id}-vid_{version_id}{file_suffix}{model_ext}'  # nopep8
 
         # get filename of hash
-        hash_filename = f'{model_stem}-mid_{model_id}-vid_{version_id}.csv'  # nopep8
+        hash_filename = f'{model_stem}-mid_{model_id}-vid_{version_id}{file_suffix}.csv'  # nopep8
 
         return {
             'metadata': metadata_filename,
@@ -267,7 +276,8 @@ class Model:
             model_id=metadata.model_id,
             model_name=metadata.model_name,
             image_download_urls=metadata.image_download_urls,
-            content_disposition=model_res.headers.get('Content-Disposition') if model_res else None)
+            content_disposition=model_res.headers.get('Content-Disposition') if model_res else None,
+            selected_file=metadata.selected_file_entry)
 
         sorter_data = self.__batchOptions.sorter(
             metadata.model_dict, metadata.version_dict, os.path.split(filenames['model'])[0], self.__dst_root_path)

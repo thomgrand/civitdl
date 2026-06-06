@@ -40,10 +40,19 @@
 - Sources can be either one of the following
   - Model ID
   - `civitai.com/models` url
-  - `civitai.com/api/downloads/models` url
+  - `civitai.com/api/download/models` url
+  - `civitai.red/models` url
+  - `civitai.red/api/download/models` url
+  - AIR (Asset Identification Resource) string for CivitAI
+    - `urn:air:{ecosystem}:{type}:civitai:{modelId}@{versionId}[+{fileId}]`
+    - `air:{ecosystem}:{type}:civitai:{modelId}@{versionId}[+{fileId}]`
+    - `{ecosystem}:{type}:civitai:{modelId}@{versionId}[+{fileId}]`
+  - `?fileId={fileId}` query parameter on download URLs to select a specific file
   - `/path/to/batchfile.txt` batch file path
 - Examples
   - `civitdl https://civitai.com/models/7808/easynegative 79326 ~/Downloads/ComfyUI/models/loras`
+  - `civitdl https://civitai.red/models/123456 ./models`
+  - `civitdl "urn:air:sd:ckpt:civitai:4201@106184" ./models`
 
 <br/>
 

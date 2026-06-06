@@ -120,6 +120,9 @@ class Metadata:
     # image_dicts: List[Dict]
     # image_download_urls: List[str]
 
+    # selected_file_entry: Optional[Dict] — the exact file entry chosen for download
+    selected_file_entry: Optional[Dict] = None
+
     def __init__(self, nsfw_mode: str, max_images: int, session: Session):
         self.__options_nsfw_mode = nsfw_mode
         self.__options_max_images = max_images
@@ -139,11 +142,20 @@ class Metadata:
         self.version_dict = version_metadata
         self.model_id = model_id
         self.version_id = version_id
-        if 'downloadUrl' in self.version_dict and isinstance(self.version_dict['downloadUrl'], str) and self.version_dict['downloadUrl'] != '':
-            self.model_download_url = self.version_dict['downloadUrl']
+
+        # File-aware download URL selection.
+        # If the parsed input carries a file_id, find the matching file entry
+        # and use its downloadUrl. Otherwise fall back to the version-level downloadUrl.
+        if id.file_id is not None:
+            self.selected_file_entry = self.__select_file_by_id(id.file_id)
+            self.model_download_url = self.selected_file_entry['downloadUrl']
         else:
-            raise ResourcesException(
-                'Invalid download url received from CivitAI API!')
+            self.selected_file_entry = None
+            if 'downloadUrl' in self.version_dict and isinstance(self.version_dict['downloadUrl'], str) and self.version_dict['downloadUrl'] != '':
+                self.model_download_url = self.version_dict['downloadUrl']
+            else:
+                raise ResourcesException(
+                    'Invalid download url received from CivitAI API!')
 
         # optional
 
@@ -216,8 +228,13 @@ class Metadata:
                     'files property in version metadata is not an iterable!', color='warning'))
 
             if files is not None:
-                self.version_hashes = self.__get_version_hashes(
-                    files, self.model_download_url)
+                if self.selected_file_entry is not None:
+                    # Use the already-selected file entry for hashes
+                    self.version_hashes = self.__get_hashes_from_file(
+                        self.selected_file_entry)
+                else:
+                    self.version_hashes = self.__get_version_hashes(
+                        files, self.model_download_url)
         else:
             sprint(Styler.stylize(
                 'files property not found in version metadata!', color='warning'))
@@ -237,5 +254,35 @@ class Metadata:
         if hashes is {}:
             sprint(Styler.stylize('Hash not found in metadata.', color='warning'))
         elif "SHA256" not in hashes:
+            sprint(Styler.stylize('SHA256 hash not found.', color='warning'))
+        return hashes
+
+    def __select_file_by_id(self, file_id: str) -> Dict:
+        """Return the file entry from version_dict['files'] whose id matches file_id.
+
+        Raises ResourcesException if the file_id is not found.
+        """
+        files = self.version_dict.get('files')
+        if not isinstance(files, list):
+            raise ResourcesException(
+                f'No files collection on version {self.version_id} — '
+                f'cannot select requested file id {file_id}.'
+            )
+        for entry in files:
+            if str(entry.get('id')) == file_id:
+                return entry
+        raise ResourcesException(
+            f'Requested file id "{file_id}" was not found '
+            f'on version {self.version_id} (model {self.model_id}).'
+        )
+
+    def __get_hashes_from_file(self, file_entry: Dict) -> Dict:
+        """Extract hashes dict directly from a file entry."""
+        hashes = file_entry.get('hashes', {})
+        if not isinstance(hashes, dict) or len(hashes) == 0:
+            sprint(Styler.stylize(
+                'Hash not found in selected file metadata.', color='warning'))
+            return {}
+        if "SHA256" not in hashes:
             sprint(Styler.stylize('SHA256 hash not found.', color='warning'))
         return hashes

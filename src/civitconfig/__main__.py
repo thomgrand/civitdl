@@ -71,3 +71,7 @@ def main():
         run_verbose(traceback.print_exc)
         print_exc(e)
         sprint('---------')
+
+
+if __name__ == '__main__':
+    main()

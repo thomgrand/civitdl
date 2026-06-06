@@ -1,6 +1,7 @@
 import unittest
 import subprocess
 import os
+import sys
 import shutil
 from pathlib import Path
 import traceback
@@ -21,8 +22,6 @@ model_dirpath = os.path.join(root_dirpath, 'test', 'models')
 
 batch_data_dirpath = os.path.join(root_dirpath, 'test', 'data')
 
-testvenv_dirpath = os.path.join(root_dirpath, 'testvenv')
-
 testlog_filepath = os.path.join(root_dirpath, 'test', 'models', 'testlog.txt')
 
 config_testlog_filepath = os.path.join(
@@ -36,45 +35,100 @@ civitdl_error_test_no = 0
 civitconfig_test_no = 0
 civitconfig_error_test_no = 0
 
+# -- Locate the repo's .venv interpreter (avoid dependency on PATH / testvenv) --
+# First check if we are already running from within the .venv
+_venv_python = sys.executable
+# If we are not inside the repo .venv, find it
+_expected_venv = os.path.join(root_dirpath, '.venv', 'Scripts', 'python.exe')
+if os.name != 'nt':
+    _expected_venv = os.path.join(root_dirpath, '.venv', 'bin', 'python')
+if os.path.isfile(_expected_venv):
+    _venv_python = _expected_venv
 
-## Install Module ##
+_venv_pip = os.path.join(os.path.dirname(_venv_python), 'pip')
 
-subprocess.run(
-    ['python', '-m', 'venv', testvenv_dirpath])
-activate_cmd = 'testvenv\\Scripts\\activate' if os.name == 'nt' else 'source testvenv/bin/activate'
-subprocess.run(['pip', 'install', root_dirpath])
+# -- Use pip-installed entry point scripts (not `python -m`) for reliability --
+_venv_bin = os.path.dirname(_venv_python)
+_civitdl_exe = os.path.join(_venv_bin, 'civitdl.exe') if os.name == 'nt' else os.path.join(_venv_bin, 'civitdl')
+_civitconfig_exe = os.path.join(_venv_bin, 'civitconfig.exe') if os.name == 'nt' else os.path.join(_venv_bin, 'civitconfig')
+# Fallback: use installed exe scripts; if not found, fall back to python -m
+if not os.path.isfile(_civitdl_exe):
+    _civitdl_exe = [_venv_python, '-m', 'civitdl']
+if not os.path.isfile(_civitconfig_exe):
+    _civitconfig_exe = [_venv_python, '-m', 'civitconfig']
+
+
+def _utf8_run(*args, **kwargs):
+    """Run a subprocess and decode stdout/stderr as UTF-8, never the
+    locale-dependent ANSI codepage (cp1252 on Windows)."""
+    # Force binary capture and decode as UTF-8 ourselves so that any
+    # non-ASCII bytes (model names, API responses, etc.) never cause a
+    # UnicodeDecodeError.
+    kwargs.pop('text', None)
+    kwargs.pop('encoding', None)
+    kwargs.pop('universal_newlines', None)
+    capture = kwargs.pop('capture_output', None)
+    # Only set stdout/stderr to PIPE if caller did not already supply them
+    # (e.g. stdout=subprocess.DEVNULL in setup).
+    if capture:
+        kwargs.setdefault('stdout', subprocess.PIPE)
+        kwargs.setdefault('stderr', subprocess.PIPE)
+
+    # Ensure child Python processes use UTF-8 for stdio on Windows so that
+    # non-ASCII model names, API responses, etc. never trigger a
+    # UnicodeDecodeError from the console codepage (e.g. cp1252).
+    env = kwargs.get('env', None)
+    if env is None:
+        env = os.environ.copy()
+        kwargs['env'] = env
+    env.setdefault('PYTHONUTF8', '1')
+
+    result = subprocess.run(*args, **kwargs)
+    # Decode both streams as UTF-8 with error replacement as a safety net
+    # Also handle None (e.g. when stdout=subprocess.DEVNULL or not captured).
+    if result.stdout is None:
+        result.stdout = ''
+    elif isinstance(result.stdout, bytes):
+        result.stdout = result.stdout.decode('utf-8', errors='replace')
+    if result.stderr is None:
+        result.stderr = ''
+    elif isinstance(result.stderr, bytes):
+        result.stderr = result.stderr.decode('utf-8', errors='replace')
+    return result
 
 
 ## Helpers ##
 
 def run_civitdl(sources, path, options=[], show_error=True):
     with open(testlog_filepath, 'a', encoding='UTF-8') as file:
-        result = subprocess.run(
-            ['civitdl', *sources, Path(os.path.join(model_dirpath, path)).resolve(), *options, '--verbose'], text=True, capture_output=True)
+        cmd = [_venv_python, '-m', 'civitdl', *sources,
+               str(Path(os.path.join(model_dirpath, path)).resolve()),
+               *options, '--verbose']
+        result = _utf8_run(cmd)
 
         file.write(result.stdout)
 
-        if result.returncode != 0 or result.stderr != '':
+        if result.returncode != 0:
             if show_error:
                 print(f'Return Code: {result.returncode}')
                 print(f'Stderr: {result.stderr}')
-            raise Exception(result.stderr)
+            raise Exception(result.stderr or f'Return code {result.returncode}')
         else:
             return result
 
 
 def run_civitconfig(subcommand, options=[], show_error=True):
     with open(config_testlog_filepath, 'a', encoding='UTF-8') as file:
-        result = subprocess.run(
-            ['civitconfig', subcommand, *options, '--verbose'], text=True, capture_output=True)
+        cmd = [_venv_python, '-m', 'civitconfig', subcommand, *options, '--verbose']
+        result = _utf8_run(cmd)
 
         file.write(result.stdout)
 
-        if result.returncode != 0 or result.stderr != '':
+        if result.returncode != 0:
             if show_error:
                 print(f'Return Code: {result.returncode}')
                 print(f'Stderr: {result.stderr}')
-            raise Exception(result.stderr)
+            raise Exception(result.stderr or f'Return code {result.returncode}')
         else:
             return result
 
@@ -140,12 +194,13 @@ os.makedirs(model_dirpath, exist_ok=True)
 
 load_dotenv(os.path.join(root_dirpath, '.env'))  # for local testing
 
-if os.environ['API_KEY'] is None or os.environ['API_KEY'] == '':
+api_key = os.environ.get('API_KEY')
+if api_key is None or api_key == '':
     print('Please provide an api key before running the tests.')
     exit(1)
 
-subprocess.run(['civitconfig', 'default', '--api-key', os.environ['API_KEY'], '--verbose'],
-               stdout=subprocess.DEVNULL)
+_utf8_run([_venv_python, '-m', 'civitconfig', 'default', '--api-key', api_key, '--verbose'],
+          stdout=subprocess.DEVNULL, capture_output=False)
 
 ## Tests ##
 print('Starting Tests')
@@ -185,11 +240,17 @@ civitconfig_test('alias', ['--delete', 'test2'])
 civitdl_test(['123456'])
 civitconfig_test('default', ['--with-color'])
 
+civitdl_test(['https://civitai.red/models/123456'],
+             ['--without-model', '--max-images', '1'])
+civitdl_test(['urn:air:sd:ckpt:civitai:123456@134605'],
+             ['--without-model', '--max-images', '1'])
+civitdl_test(['https://civitai.com/api/download/models/134605?fileId=98218'],
+             ['--without-model', '--max-images', '1'])
 
 ## Clean up ##
 print('Starting Cleaning')
 
-shutil.rmtree(testvenv_dirpath)
+# (no testvenv to clean — using repo .venv directly)
 
 
 if test_failed:

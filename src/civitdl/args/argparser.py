@@ -32,11 +32,26 @@ def parse_rootdir(aliases, path):
 
 HELP_MESSAGE_FOR_SRC_MODEL = """
 Provide one or more sources as arguments.
-A source can be one of the following: model ID, CivitAI URL, string list of sources or batchfiles.
+A source can be one of the following: model ID, CivitAI URL (civitai.com or civitai.red),
+AIR string, string list of sources, or batchfiles.
 - batchfiles must be a textfile of comma separated list of sources.
 - string list of sources in the following example is "sourceA, sourceB, sourceC, ...":
+- Supported URL forms:
+    https://civitai.com/models/{modelId}
+    https://civitai.com/models/{modelId}?modelVersionId={versionId}
+    https://civitai.com/api/download/models/{versionId}
+    https://civitai.red/models/{modelId}
+    https://civitai.red/api/download/models/{versionId}
+  Append ?fileId={fileId} to download URLs to select a specific file.
+- Supported AIR (Asset Identification Resource) strings:
+    urn:air:{ecosystem}:{type}:civitai:{modelId}@{versionId}[+{fileId}]
+    air:{ecosystem}:{type}:civitai:{modelId}@{versionId}[+{fileId}]
+    {ecosystem}:{type}:civitai:{modelId}@{versionId}[+{fileId}]
+  Only source=civitai is supported; AIR without @version is rejected.
 - Example 1: civitdl source1 "sourceA, sourceB, sourceC, ..." source2 ./path/to/root/model/directory
 - Example 2: civitdl ./batchfile1.txt 123456 ~/Downloads/ComfyUI/models/loras
+- Example 3: civitdl https://civitai.red/models/123456 ./models
+- Example 4: civitdl "urn:air:stable-diffusion:checkpoint:civitai:4201@106184" ./models
 """
 
 parser = ColoredArgParser(
